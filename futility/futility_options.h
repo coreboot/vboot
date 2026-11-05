@@ -50,6 +50,7 @@ struct sign_option_s {
 	uint32_t kloadaddr;
 	uint32_t padding;
 	int vblockonly;
+	const char *infile;
 	char *outfile;
 	int create_new_outfile;
 	int inout_file_count;
@@ -62,6 +63,7 @@ struct sign_option_s {
 	uint32_t ro_size, rw_size;
 	uint32_t ro_offset, rw_offset;
 	uint32_t data_size, sig_size;
+	int data_size_specified;
 	struct vb2_private_key *prikey;
 	const char *ecrw_out;
 };

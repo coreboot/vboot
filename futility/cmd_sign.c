@@ -662,6 +662,35 @@ static void print_help_rwsig(int argc, char *argv[])
 	       futil_file_type_desc(FILE_TYPE_RWSIG));
 }
 
+static void print_help_ro_chksum(int argc, char *argv[])
+{
+	printf("\n"
+	       "Usage:  " MYNAME " %s --type %s [options] INFILE [OUTFILE]\n"
+	       "\n"
+	       "This signs a %s.\n"
+	       "\n"
+	       "If INFILE is a full firmware image containing an FMAP, the SHA256\n"
+	       "checksum is calculated over EC_RO (excluding a trailing RO_CHECKSUM)\n"
+	       "and written into the RO_CHECKSUM FMAP area of OUTFILE (or INFILE if\n"
+	       "no OUTFILE is given).\n"
+	       "\n"
+	       "Otherwise, INFILE is treated as a partial RO binary and the SHA256\n"
+	       "checksum is calculated over INFILE excluding its trailing 32 bytes.\n"
+	       "The 32-byte digest is written to OUTFILE, or to the end of INFILE\n"
+	       "if no OUTFILE is given.\n"
+	       "\n"
+	       "Options:\n"
+	       "\n"
+	       "  --data_size    NUM              Number of bytes of partial RO INFILE\n"
+	       "                                  to hash (default: INFILE size minus\n"
+	       "                                  32 bytes; not supported for full FMAP\n"
+	       "                                  images; non-default values cannot be\n"
+	       "                                  verified by futility show)\n"
+	       "\n",
+	       argv[0], futil_file_type_name(FILE_TYPE_RO_CHKSUM),
+	       futil_file_type_desc(FILE_TYPE_RO_CHKSUM));
+}
+
 static void (*help_type[NUM_FILE_TYPES])(int argc, char *argv[]) = {
 	[FILE_TYPE_PUBKEY] = &print_help_pubkey,
 	[FILE_TYPE_RAW_FIRMWARE] = &print_help_raw_firmware,
@@ -670,6 +699,7 @@ static void (*help_type[NUM_FILE_TYPES])(int argc, char *argv[]) = {
 	[FILE_TYPE_KERN_PREAMBLE] = &print_help_kern_preamble,
 	[FILE_TYPE_USBPD1] = &print_help_usbpd1,
 	[FILE_TYPE_RWSIG] = &print_help_rwsig,
+	[FILE_TYPE_RO_CHKSUM] = &print_help_ro_chksum,
 };
 
 static const char usage_default[] = "\n"
@@ -685,6 +715,7 @@ static const char usage_default[] = "\n"
 	"  kernel partition (/dev/sda2)        same, or signed in-place\n"
 	"  usbpd1 firmware image               same, or signed in-place\n"
 	"  RW device image                     same, or signed in-place\n"
+	"  RO device image                     32-byte checksum, or signed in-place\n"
 	"\n"
 	"For more information, use \"" MYNAME " help %s TYPE\", where\n"
 	"TYPE is one of:\n\n";
@@ -920,6 +951,7 @@ static int do_sign(int argc, char *argv[])
 						     &sign_option.rw_offset);
 			break;
 		case OPT_DATA_SIZE:
+			sign_option.data_size_specified = 1;
 			errorcnt += parse_number_opt(optarg, "data_size",
 						     &sign_option.data_size);
 			break;
@@ -1144,6 +1176,7 @@ static int do_sign(int argc, char *argv[])
 	if (errorcnt)
 		goto done;
 
+	sign_option.infile = infile;
 	if (!sign_option.create_new_outfile) {
 		/* We'll read-modify-write the output file */
 		if (sign_option.inout_file_count > 1)
