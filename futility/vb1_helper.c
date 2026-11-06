@@ -129,6 +129,8 @@ static unsigned int find_cmdline_start(uint8_t *buf_ptr, unsigned int max_len)
 /* Offset of kernel command line string from the start of the kernel blob */
 uint64_t kernel_cmd_line_offset(const struct vb2_kernel_preamble *preamble)
 {
+	if (preamble->bootloader_address < preamble->body_load_address)
+		return UINT64_MAX;
 	return preamble->bootloader_address - preamble->body_load_address -
 	    CROS_CONFIG_SIZE - CROS_PARAMS_SIZE;
 }
@@ -160,7 +162,7 @@ static int KernelSize(uint8_t *kernel_buf,
 	/* The first part of the x86 vmlinuz is a header, followed by
 	 * a real-mode boot stub. We only want the 32-bit part. */
 	lh = (struct linux_kernel_params *)kernel_buf;
-	if (lh->header != VMLINUZ_HEADER_SIG) {
+	if (kernel_size < sizeof(*lh) || lh->header != VMLINUZ_HEADER_SIG) {
 		VB2_DEBUG("Not a linux kernel image\n");
 		return kernel_size;
 	}
@@ -198,9 +200,10 @@ static void PickApartVmlinuz(uint8_t *kernel_buf,
 		 * g_param_data, then tweak a few fields for our purposes */
 		lh = (struct linux_kernel_params *)kernel_buf;
 		params = (struct linux_kernel_params *)(g_param_data);
-		memcpy(&(params->setup_sects), &(lh->setup_sects),
-		       offsetof(struct linux_kernel_params, e820_entries)
-		       - offsetof(struct linux_kernel_params, setup_sects));
+		if (kernel_size >= sizeof(*lh))
+			memcpy(&(params->setup_sects), &(lh->setup_sects),
+			       offsetof(struct linux_kernel_params, e820_entries)
+			       - offsetof(struct linux_kernel_params, setup_sects));
 		params->boot_flag = 0;
 		params->ramdisk_image = 0;	/* we don't support initrd */
 		params->ramdisk_size = 0;
@@ -240,10 +243,11 @@ static void PickApartVmlinuz(uint8_t *kernel_buf,
 }
 
 /* Split a kernel blob into separate g_kernel, g_param, g_config,
- * g_bootloader, and g_vmlinuz_header parts. */
-static void UnpackKernelBlob(uint8_t *kernel_blob_data)
+ * g_bootloader, and g_vmlinuz_header parts. Return nonzero on error. */
+static int UnpackKernelBlob(uint8_t *kernel_blob_data)
 {
 	uint32_t now;
+	uint64_t offset;
 	uint32_t vmlinuz_header_size = 0;
 	uint64_t vmlinuz_header_address = 0;
 
@@ -255,7 +259,19 @@ static void UnpackKernelBlob(uint8_t *kernel_blob_data)
 				      &vmlinuz_header_address,
 				      &vmlinuz_header_size);
 	if (vmlinuz_header_size) {
-		now = vmlinuz_header_address - g_preamble->body_load_address;
+		if (vmlinuz_header_address < g_preamble->body_load_address) {
+			fprintf(stderr,
+				"vmlinuz header is before the kernel blob\n");
+			return -1;
+		}
+		offset = vmlinuz_header_address - g_preamble->body_load_address;
+		if (offset > g_kernel_blob_size ||
+		    vmlinuz_header_size > g_kernel_blob_size - offset) {
+			fprintf(stderr,
+				"vmlinuz header is outside the kernel blob\n");
+			return -1;
+		}
+		now = offset;
 		g_vmlinuz_header_size = vmlinuz_header_size;
 		g_vmlinuz_header_data = kernel_blob_data + now;
 
@@ -264,13 +280,27 @@ static void UnpackKernelBlob(uint8_t *kernel_blob_data)
 		VB2_DEBUG("vmlinuz_header_ofs      = %#x\n", now);
 	}
 
-	/* Where does the bootloader stub begin? */
-	now = g_preamble->bootloader_address - g_preamble->body_load_address;
+	/*
+	 * Where does the bootloader stub begin? Compute the offset in 64 bits,
+	 * the same way the firmware does. The config and params sections must
+	 * fit before it.
+	 */
+	if (g_preamble->bootloader_address < g_preamble->body_load_address) {
+		fprintf(stderr, "bootloader is before the kernel blob\n");
+		return -1;
+	}
+	offset = g_preamble->bootloader_address - g_preamble->body_load_address;
+	if (offset < CROS_CONFIG_SIZE + CROS_PARAMS_SIZE ||
+	    offset > g_kernel_blob_size ||
+	    g_preamble->bootloader_size > g_kernel_blob_size - offset) {
+		fprintf(stderr, "bootloader is outside the kernel blob\n");
+		return -1;
+	}
+	now = offset;
 
 	/* Bootloader is at the end */
 	g_bootloader_size = g_preamble->bootloader_size;
 	g_bootloader_data = kernel_blob_data + now;
-	/* TODO: What to do if this is beyond the end of the blob? */
 
 	VB2_DEBUG("bootloader_size     = %#x\n", g_bootloader_size);
 	VB2_DEBUG("bootloader_ofs      = %#x\n", now);
@@ -291,6 +321,8 @@ static void UnpackKernelBlob(uint8_t *kernel_blob_data)
 	g_kernel_data = kernel_blob_data;
 	g_kernel_size = now;
 	VB2_DEBUG("kernel_size         = %#x\n", g_kernel_size);
+
+	return 0;
 }
 
 
@@ -304,6 +336,11 @@ int UpdateKernelBlobConfig(uint8_t *kblob_data, uint32_t kblob_size,
 	if (kblob_data != g_kernel_blob_data ||
 	    kblob_size != g_kernel_blob_size) {
 		fprintf(stderr, "Trying to update some other blob\n");
+		return -1;
+	}
+
+	if (config_size > g_config_size) {
+		fprintf(stderr, "Config is too large\n");
 		return -1;
 	}
 
@@ -327,26 +364,42 @@ uint8_t *unpack_kernel_partition(uint8_t *kpart_data,
 
 	/* Validity-check the keyblock */
 	struct vb2_keyblock *keyblock = (struct vb2_keyblock *)kpart_data;
+	if (kpart_size < sizeof(*keyblock)) {
+		fprintf(stderr, "kernel partition is too small for a keyblock\n");
+		return NULL;
+	}
 	VB2_DEBUG("Keyblock is %#x bytes\n", keyblock->keyblock_size);
-	now += keyblock->keyblock_size;
-	if (now > kpart_size) {
+	if (keyblock->keyblock_size < sizeof(*keyblock)) {
+		fprintf(stderr, "keyblock_size is too small\n");
+		return NULL;
+	}
+	if (keyblock->keyblock_size > kpart_size) {
 		fprintf(stderr,
 			"keyblock_size advances past the end of the blob\n");
 		return NULL;
 	}
+	now = keyblock->keyblock_size;
 
 	/* LGTM */
 	g_keyblock = keyblock;
 
 	/* And the preamble */
+	if (kpart_size - now < sizeof(*preamble)) {
+		fprintf(stderr, "kernel partition is too small for a preamble\n");
+		return NULL;
+	}
 	preamble = (struct vb2_kernel_preamble *)(kpart_data + now);
 	VB2_DEBUG("Preamble is %#x bytes\n", preamble->preamble_size);
-	now += preamble->preamble_size;
-	if (now > kpart_size) {
+	if (preamble->preamble_size < sizeof(*preamble)) {
+		fprintf(stderr, "preamble_size is too small\n");
+		return NULL;
+	}
+	if (preamble->preamble_size > kpart_size - now) {
 		fprintf(stderr,
 			"preamble_size advances past the end of the blob\n");
 		return NULL;
 	}
+	now += preamble->preamble_size;
 	/* LGTM */
 	VB2_DEBUG(" kernel_version = %d\n", preamble->kernel_version);
 	VB2_DEBUG(" bootloader_address = 0x%" PRIx64 "\n",
@@ -376,7 +429,7 @@ uint8_t *unpack_kernel_partition(uint8_t *kpart_data,
 	g_kernel_blob_size = preamble->body_signature.data_size;
 
 	/* Validity check */
-	if (kpart_size < now + g_kernel_blob_size) {
+	if (g_kernel_blob_size > kpart_size - now) {
 		fprintf(stderr,
 			"kernel body size %u exceeds partition end\n",
 			g_kernel_blob_size);
@@ -384,7 +437,8 @@ uint8_t *unpack_kernel_partition(uint8_t *kpart_data,
 	}
 
 	/* Update the blob pointers */
-	UnpackKernelBlob(g_kernel_blob_data);
+	if (UnpackKernelBlob(g_kernel_blob_data))
+		return NULL;
 
 	if (keyblock_ptr)
 		*keyblock_ptr = keyblock;
@@ -633,8 +687,14 @@ int VerifyKernelBlob(uint8_t *kernel_blob,
 	}
 	printf("Body verification succeeded.\n");
 
-	printf("Config:\n%s\n",
-	       kernel_blob + kernel_cmd_line_offset(g_preamble));
+	uint64_t cmd_line_offset = kernel_cmd_line_offset(g_preamble);
+	if (cmd_line_offset >= kernel_size) {
+		fprintf(stderr, "Config is outside the kernel blob.\n");
+		goto done;
+	}
+	printf("Config:\n%.*s\n",
+	       (int)VB2_MIN(kernel_size - cmd_line_offset, CROS_CONFIG_SIZE),
+	       kernel_blob + cmd_line_offset);
 
 	rv = 0;
 done:
@@ -687,6 +747,10 @@ uint8_t *CreateKernelBlob(uint8_t *vmlinuz_buf, uint32_t vmlinuz_size,
 
 	/* Allocate space for the blob. */
 	g_kernel_blob_data = malloc(g_kernel_blob_size);
+	if (!g_kernel_blob_data) {
+		fprintf(stderr, "Unable to allocate kernel blob\n");
+		return NULL;
+	}
 	memset(g_kernel_blob_data, 0, g_kernel_blob_size);
 
 	/* Assign the sub-pointers */

@@ -31,6 +31,7 @@
 #include "host_common.h"
 #include "host_key21.h"
 #include "host_misc.h"
+#include "kernel_blob.h"
 #include "util_misc.h"
 #include "vb1_helper.h"
 
@@ -587,8 +588,18 @@ int ft_show_kernel_preamble(const char *fname)
 	if (good_sig)
 		FT_PARSEABLE_PRINT("verified\n");
 
-	FT_READABLE_PRINT("Config:\n%s\n",
-			  kernel_blob + kernel_cmd_line_offset(pre2));
+	uint32_t body_size = pre2->body_signature.data_size;
+	uint64_t cmd_line_offset = kernel_cmd_line_offset(pre2);
+	if (cmd_line_offset >= body_size) {
+		ERROR("Config is outside the kernel blob.\n");
+		if (show_option.strict)
+			retval = 1;
+		goto done;
+	}
+	FT_READABLE_PRINT("Config:\n%.*s\n",
+			  (int)VB2_MIN(body_size - cmd_line_offset,
+				       CROS_CONFIG_SIZE),
+			  kernel_blob + cmd_line_offset);
 
 done:
 	futil_unmap_and_close_file(fd, FILE_RO, buf, len);

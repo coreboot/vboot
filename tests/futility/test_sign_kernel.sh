@@ -319,6 +319,77 @@ try_arch () {
 try_arch amd64
 try_arch arm
 
+# Kernel partitions with a malformed layout must be rejected without crashing.
+echo -n "bad layout: " 1>&3
+
+REPLACE="${BUILD_RUN}/tests/futility/binary_editor"
+
+"${FUTILITY}" vbutil_kernel \
+  --pack "${TMP}.bad.orig" \
+  --keyblock "${DEVKEYS}/kernel.keyblock" \
+  --signprivate "${DEVKEYS}/kernel_data_key.vbprivk" \
+  --version 1 \
+  --config "${TMP}.config.txt" \
+  --bootloader "${TMP}.bootloader.bin" \
+  --vmlinuz "${SCRIPT_DIR}/futility/data/vmlinuz-amd64.bin" \
+  --arch amd64 \
+  --pad "${padding}" \
+  --kloadaddr 0x11000
+
+# The kernel preamble starts right after the keyblock.
+pre=$(stat -c '%s' "${DEVKEYS}/kernel.keyblock")
+
+# Write the bytes ($3...) at offset $2 of the original partition to a new
+# partition named $1.
+corrupt () {
+  local name=$1
+  local offset=$2
+  shift 2
+  "${REPLACE}" "${offset}" "$@" < "${TMP}.bad.orig" > "${TMP}.bad.${name}"
+}
+
+# Run futility and expect it to fail without crashing.
+expect_reject () {
+  local rc=0
+  "${FUTILITY}" "$@" || rc=$?
+  [ "${rc}" -ne 0 ] && [ "${rc}" -lt 128 ]
+}
+
+# Re-sign the partition $1 with a new config and verify it.
+try_bad_layout () {
+  local part="${TMP}.bad.$1"
+
+  echo -n "$1 " 1>&3
+  expect_reject sign --type kernel \
+    --signprivate "${DEVKEYS}/kernel_data_key.vbprivk" \
+    --keyblock "${DEVKEYS}/kernel.keyblock" \
+    --config "${TMP}.config2.txt" \
+    "${part}" "${part}.out"
+  expect_reject vbutil_kernel --verify "${part}"
+}
+
+# The original partition is fine.
+"${FUTILITY}" sign --type kernel \
+  --signprivate "${DEVKEYS}/kernel_data_key.vbprivk" \
+  --keyblock "${DEVKEYS}/kernel.keyblock" \
+  --config "${TMP}.config2.txt" \
+  "${TMP}.bad.orig" "${TMP}.bad.orig.out"
+"${FUTILITY}" vbutil_kernel --verify "${TMP}.bad.orig.out" \
+  --signpubkey "${DEVKEYS}/kernel_subkey.vbpubk"
+
+# Body size = 0xffffffff
+corrupt body_size $((pre + 88)) 0xff 0xff 0xff 0xff
+try_bad_layout body_size
+# bootloader_address = 0, before the body
+corrupt bl_before $((pre + 56)) 0 0 0 0 0 0 0 0
+try_bad_layout bl_before
+# bootloader_address = body_load_address + 0x1000, overlapping the config
+corrupt bl_config $((pre + 56)) 0x00 0x20 0x01 0x00 0 0 0 0
+try_bad_layout bl_config
+# bootloader_address += 4 GiB, past the end of the body, with bootloader_size = 0
+corrupt bl_after_empty $((pre + 60)) 1 0 0 0 0 0 0 0
+try_bad_layout bl_after_empty
+
 # cleanup
 rm -rf "${TMP}"*
 exit 0
