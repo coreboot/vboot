@@ -136,6 +136,20 @@ main() {
     exit 1
   fi
 
+  # A range whose end wraps around 32 bits should be rejected.
+  if stderr_output=$("${FUTILITY}" gscvd \
+      --keyblock "${KEYS_DIR}"/arv_platform.keyblock \
+      --platform_priv "${KEYS_DIR}"/arv_platform.vbprivk \
+      --board_id XYZ1 --ranges 1c06000:ffffa000 \
+      --root_pub_key "${KEYS_DIR}"/arv_root.vbpubk "${bad_blob}" 2>&1); then
+    echo "Unexpected success with a wrapping range!" >&2
+    exit 1
+  fi
+  if [[ ${stderr_output} != *"does not fit in WP_RO/SI_ALL"* ]]; then
+    echo "Unexpected error message \"${stderr_output}\" with a wrapping range!"
+    exit 1
+  fi
+
   # Modify the recovery key and see that signature verification fails.
   "${FUTILITY}" gbb --set \
                 --recoverykey="${KEYS_DIR}"/recovery_kernel_data_key.vbpubk \

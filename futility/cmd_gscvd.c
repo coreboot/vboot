@@ -216,10 +216,10 @@ static int load_ap_firmware(const char *file_name, struct file_buf *file,
 /**
  * Check if the passed in offset falls into the passed in FMAP area.
  */
-static bool in_range(uint32_t offset, const FmapAreaHeader *ah)
+static bool in_range(uint64_t offset, const FmapAreaHeader *ah)
 {
 	return (offset >= ah->area_offset) &&
-	       (offset <= (ah->area_offset + ah->area_size));
+	       (offset <= ((uint64_t)ah->area_offset + ah->area_size));
 }
 
 /**
@@ -229,7 +229,7 @@ static bool range_fits(const struct gscvd_ro_range *range,
 		       const FmapAreaHeader *ah)
 {
 	if (in_range(range->offset, ah) &&
-	    in_range(range->offset + range->size, ah))
+	    in_range((uint64_t)range->offset + range->size, ah))
 		return true;
 
 	return false;
@@ -247,8 +247,8 @@ static bool range_fits(const struct gscvd_ro_range *range,
 static bool range_overlaps(const struct gscvd_ro_range *range, uint32_t offset,
 			   size_t size)
 {
-	if (((range->offset + range->size) <= offset) ||
-	    (offset + size) <= range->offset)
+	if (((uint64_t)range->offset + range->size <= offset) ||
+	    ((uint64_t)offset + size <= range->offset))
 		return false;
 
 	ERROR("Range %x..+%x overlaps with %x..+%zx\n", range->offset,
@@ -1060,6 +1060,7 @@ static int validate_gscvd(int argc, char *argv[])
 
 	do {
 		struct vb2_keyblock *kblock;
+		uint32_t kblock_space;
 
 		rv = -1; /* Speculative, will be cleared on success. */
 
@@ -1088,8 +1089,14 @@ static int validate_gscvd(int argc, char *argv[])
 			WARN("Ranges digest matches with zeroed GBB flags\n");
 		}
 
-		/* Find the keyblock. */
+		/* Find the keyblock. validate_gvd() ensures gvd->size <= area_size. */
+		kblock_space = ap_firmware_file.ro_gscvd->area_size - gvd->size;
 		kblock = (struct vb2_keyblock *)((uintptr_t)gvd + gvd->size);
+		if (kblock_space < sizeof(*kblock) ||
+		    kblock->keyblock_size > kblock_space) {
+			ERROR("Keyblock does not fit in RO_GSCVD\n");
+			break;
+		}
 
 		if ((argc > 1) && (vb2_hash_verify(false,
 				vb2_packed_key_data(&gvd->root_key_header),

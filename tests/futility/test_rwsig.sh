@@ -61,6 +61,17 @@ for s in $SIGS; do
     done
 done
 
+# Signing more data than EC_RW (excluding SIG_RW) holds should fail.
+cp "${infile}" "${outfile}"
+ec_rw_size="$("${FUTILITY}" dump_fmap -p "${infile}" EC_RW | cut -d ' ' -f 3)"
+sig_rw_size="$("${FUTILITY}" dump_fmap -p "${infile}" SIG_RW | cut -d ' ' -f 3)"
+if "${FUTILITY}" sign --type rwsig --prikey "${outkeys}.vbprik2" \
+                  --data_size "$((ec_rw_size - sig_rw_size + 1))" \
+                  "${outfile}" 2>"${TMP}.err"; then
+    exit 1
+fi
+grep -q "exceeds available space" "${TMP}.err"
+
 # cleanup
 rm -rf "${TMP}"*
 exit 0

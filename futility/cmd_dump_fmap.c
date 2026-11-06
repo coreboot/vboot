@@ -151,8 +151,8 @@ static int normal_fmap(const FmapHeader *fmh,
 			} else if (!ah->area_size) {
 				ERROR("section %s has zero size\n", buf);
 				retval = 1;
-			} else if (ah->area_offset + ah->area_size >
-				   size_of_rom) {
+			} else if (ah->area_offset > size_of_rom ||
+				   ah->area_size > size_of_rom - ah->area_offset) {
 				ERROR("section %s is larger than the image\n", buf);
 				retval = 1;
 			} else if (1 != fwrite(base_of_rom + ah->area_offset,

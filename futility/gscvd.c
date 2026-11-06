@@ -31,6 +31,13 @@ bool futil_valid_gscvd_header(const struct gsc_verification_data *gscvd,
 		return false;
 	}
 
+	if (gscvd->size < sizeof(*gscvd) +
+			  gscvd->range_count * sizeof(gscvd->ranges[0])) {
+		ERROR("Incorrect gscvd size %u for %u ranges\n", gscvd->size,
+		      gscvd->range_count);
+		return false;
+	}
+
 	if (vb2_verify_signature_inside(gscvd, gscvd->size,
 					&gscvd->sig_header)) {
 		ERROR("Corrupted signature header in gscvd\n");

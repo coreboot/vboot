@@ -117,17 +117,21 @@ int ft_show_rwsig(const char *fname)
 
 		show_sig(fname, sig);
 		data = fmap_find_by_name(buf, len, fmap, "EC_RW", &fmaparea);
+		if (!data) {
+			VB2_DEBUG("No EC_RW in FMAP.\n");
+			goto done;
+		}
+
 		data_size = sig->data_size;
 		/*
 		 * TODO(crosbug.com/p/62231): EC_RW region should not include
 		 * the signature.
 		 */
-		total_data_size = fmaparea->area_size - sig_size;
-
-		if (!data) {
-			VB2_DEBUG("No EC_RW in FMAP.\n");
+		if (fmaparea->area_size < sig_size) {
+			VB2_DEBUG("EC_RW is smaller than SIG_RW.\n");
 			goto done;
 		}
+		total_data_size = fmaparea->area_size - sig_size;
 	} else {
 		/* Or maybe this is just the RW portion, that does not
 		 * contain a FMAP. */
@@ -209,7 +213,7 @@ int ft_sign_rwsig(const char *fname)
 	uint8_t *keyb_data = 0;
 	uint32_t keyb_size;
 	uint8_t *data; /* data to be signed */
-	uint32_t r, data_size, sig_size = SIGNATURE_RSVD_SIZE;
+	uint32_t r, data_size, data_max_size, sig_size = SIGNATURE_RSVD_SIZE;
 	int retval = 1;
 	FmapHeader *fmap = NULL;
 	FmapAreaHeader *fmaparea;
@@ -224,6 +228,7 @@ int ft_sign_rwsig(const char *fname)
 
 	data = buf;
 	data_size = len;
+	data_max_size = len;
 
 	VB2_DEBUG("name %s len  0x%08x (%d)\n", fname, len, len);
 
@@ -254,6 +259,11 @@ int ft_sign_rwsig(const char *fname)
 				VB2_DEBUG("No EC_RW in FMAP.\n");
 				goto done;
 			}
+			if (fmaparea->area_size < sig_size) {
+				ERROR("EC_RW is smaller than SIG_RW.\n");
+				goto done;
+			}
+			data_max_size = fmaparea->area_size - sig_size;
 		} else {
 			/* Or maybe this is just the RW portion, that does not
 			 * contain a FMAP. */
@@ -271,6 +281,7 @@ int ft_sign_rwsig(const char *fname)
 			/* Take a look */
 			old_sig = (struct vb21_signature *)
 				(buf + len - sig_size);
+			data_max_size = len - sig_size;
 		}
 
 		if (vb21_verify_signature(old_sig, sig_size)) {
@@ -288,6 +299,12 @@ int ft_sign_rwsig(const char *fname)
 	/* Unless overridden */
 	if (sign_option.data_size)
 		data_size = sign_option.data_size;
+
+	if (data_size > data_max_size) {
+		ERROR("Data size %#x exceeds available space %#x\n",
+		      data_size, data_max_size);
+		goto done;
+	}
 
 	/* Sign the blob */
 	if (sign_option.prikey) {
