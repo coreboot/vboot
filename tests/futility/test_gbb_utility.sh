@@ -19,6 +19,12 @@ REPLACE="${BUILD_RUN}/tests/futility/binary_editor"
 # For simplicity, we'll use the same size for all properties.
 "${FUTILITY}" gbb -c 16,0x10,16,0x10 "${TMP}.blob"
 
+# Only four sizes are allowed.
+if "${FUTILITY}" gbb -c 16,0x10,16,0x10,16 "${TMP}.toomany" 2>"${TMP}.err"; then
+  false;
+fi
+grep -q "Too many creation parameters" "${TMP}.err"
+
 # Flags
 "${FUTILITY}" gbb -s --flags=0xdeadbeef "${TMP}.blob"
 "${FUTILITY}" gbb -g --flags "${TMP}.blob" | grep -i 0xdeadbeef

@@ -213,7 +213,10 @@ static int fw_show_metadata_hash(const char *fname, enum bios_component body_c,
 	struct vb2_hash real_hash;
 	struct vb2_hash *body_hash =
 		(struct vb2_hash *)vb2_signature_data(&pre->body_signature);
-	const uint32_t bhsize = vb2_digest_size(body_hash->algo);
+	uint32_t bhsize = 0;
+
+	if (pre->body_signature.sig_size >= offsetof(struct vb2_hash, raw))
+		bhsize = vb2_digest_size(body_hash->algo);
 
 	if (!bhsize || pre->body_signature.sig_size <
 			       offsetof(struct vb2_hash, raw) + bhsize) {

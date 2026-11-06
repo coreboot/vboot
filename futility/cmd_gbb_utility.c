@@ -184,6 +184,11 @@ static uint8_t *create_gbb(const char *desc, uint64_t *sizeptr)
 	}
 
 	for (char *str = sizes; (param = strtok(str, ", ")) != NULL; str = NULL) {
+		if (i >= ARRAY_SIZE(val)) {
+			ERROR("Too many creation parameters: \"%s\"\n", desc);
+			free(sizes);
+			return NULL;
+		}
 		val[i] = (uint32_t) strtoul(param, &e, 0);
 		if (e && *e) {
 			ERROR("Invalid creation parameter: \"%s\"\n", param);
@@ -191,8 +196,6 @@ static uint8_t *create_gbb(const char *desc, uint64_t *sizeptr)
 			return NULL;
 		}
 		size += val[i++];
-		if (i > ARRAY_SIZE(val))
-			break;
 	}
 
 	uint8_t *buf = (uint8_t *) calloc(1, size);

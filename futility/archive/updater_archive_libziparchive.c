@@ -61,7 +61,7 @@ static int archive_libziparchive_walk(void *handle, void *arg,
 				"ERROR: Failed while iterating over files in the archive.\n");
 			free(name);
 			break;
-		} else if (r == 0 && name[strlen(name) - 1] != '/') {
+		} else if (r == 0 && name[0] != '\0' && name[strlen(name) - 1] != '/') {
 			if (callback(name, arg)) {
 				r = LIBZIPARCHIVE_ITERATION_END;
 				free(name);

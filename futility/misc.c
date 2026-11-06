@@ -82,11 +82,11 @@ enum futil_file_type ft_recognize_gbb(uint8_t *buf, uint32_t len)
 {
 	struct vb2_gbb_header *gbb = (struct vb2_gbb_header *)buf;
 
+	if (sizeof(struct vb2_gbb_header) > len)
+		return FILE_TYPE_UNKNOWN;
 	if (memcmp(gbb->signature, VB2_GBB_SIGNATURE, VB2_GBB_SIGNATURE_SIZE))
 		return FILE_TYPE_UNKNOWN;
 	if (gbb->major_version > VB2_GBB_MAJOR_VER)
-		return FILE_TYPE_UNKNOWN;
-	if (sizeof(struct vb2_gbb_header) > len)
 		return FILE_TYPE_UNKNOWN;
 
 	/* close enough */

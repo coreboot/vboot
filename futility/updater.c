@@ -125,6 +125,8 @@ static void override_properties_from_list(const char *override_list,
 			return;
 		}
 		v = strtol(s, &e, 0);
+		if (e == s)
+			continue;
 		s = e - 1;
 		VB2_DEBUG("property[%d].value = %ld\n", i, v);
 		override_dut_property((enum dut_property_type)i, cfg, v);

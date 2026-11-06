@@ -52,7 +52,9 @@ static int show_gscvd_buf(const char *fname, uint8_t *buf, uint32_t len,
 	struct vb2_public_key pubkey;
 
 	ft_print_header2 = "root_key";
-	if (vb2_unpack_key(&pubkey, &gscvd->root_key_header) == VB2_SUCCESS) {
+	if (vb2_verify_packed_key_inside(gscvd, len,
+					 &gscvd->root_key_header) == VB2_SUCCESS &&
+	    vb2_unpack_key(&pubkey, &gscvd->root_key_header) == VB2_SUCCESS) {
 		FT_PRINT("  Root Key:\n", "valid\n");
 		show_pubkey(&gscvd->root_key_header, "    ");
 	} else {
