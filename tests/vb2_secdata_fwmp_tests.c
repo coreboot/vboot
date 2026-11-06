@@ -57,7 +57,6 @@ static void check_init_test(void)
 	/* struct_size too large */
 	reset_common_data();
 	sec->struct_size = VB2_SECDATA_FWMP_MAX_SIZE + 1;
-	sec->crc8 = vb2_secdata_fwmp_crc(sec);
 	size = sec->struct_size;
 	TEST_EQ(vb2api_secdata_fwmp_check(ctx, &size),
 		VB2_ERROR_SECDATA_FWMP_SIZE, "Check struct_size too large");

@@ -795,7 +795,7 @@ static void IFXFieldUpgradeInfoTest(void)
 	ResetMocks();
 	calls[0].rsp = version_response;
 	calls[0].rsp_size = sizeof(version_response);
-	SetResponse(1, TPM_E_IOERROR, sizeof(upgrade_info_response) - 1);
+	SetResponse(1, TPM_E_IOERROR, kTpmResponseHeaderLength);
 	TEST_EQ(TlclIFXFieldUpgradeInfo(&info), TPM_E_IOERROR,
 		"IFXFieldUpgradeInfo - error");
 	TEST_EQ(calls[1].req_cmd, TPM_ORD_FieldUpgrade, "  cmd");
