@@ -458,21 +458,46 @@ ifeq ($(filter-out 0,${COV}),)
 coverage:
 	$(error Build coverage like this: make clean && COV=1 make coverage)
 else
+# LCOV 2.x compatibility
+COV_SRCDIR := $(realpath ${SRCDIR})
+LCOV_VERSION := $(shell lcov --version 2>/dev/null | \
+	grep -oE '[0-9]+\.[0-9]+' | head -n1)
+LCOV_MAJOR := $(firstword $(subst ., ,$(LCOV_VERSION)))
+ifneq ($(filter-out 0 1,$(LCOV_MAJOR)),)
+LCOV_FLAGS += --ignore-errors inconsistent,mismatch,negative,unused
+GENHTML_FLAGS += --ignore-errors inconsistent,mismatch,negative,unused
+endif
+
 .PHONY: coverage_init
-coverage_init: install_for_test
+coverage_init: install_for_test \
+	$(filter fuzzers,$(MAKECMDGOALS)) \
+	$(if $(filter all,$(or $(MAKECMDGOALS),all)), \
+		$(if $(filter x86_64,${ARCH}), \
+			$(if $(filter clang,${CC}),fuzzers)))
 	rm -f ${COV_INFO}*
-	lcov -c -i -d . -b . -o ${COV_INFO}.initial
+	lcov -z -d ${BUILD}
+	lcov -c -i -d ${BUILD} -b ${COV_SRCDIR} \
+		-o ${COV_INFO}.initial $(LCOV_FLAGS)
 
 .PHONY: coverage_html
 coverage_html: coverage_init runtests
-	lcov -c -d . -b . -o ${COV_INFO}.tests
-	lcov -a ${COV_INFO}.initial -a ${COV_INFO}.tests -o ${COV_INFO}.total
-	lcov -r ${COV_INFO}.total '/usr/*' -o ${COV_INFO}.local
-	genhtml ${COV_INFO}.local -o ${BUILD}/coverage
-	lcov -r ${COV_INFO}.local '*/stub/*' -o ${COV_INFO}.nostub
-	lcov -e ${COV_INFO}.nostub '${SRCDIR}/firmware/*' -o ${COV_INFO}.firmware
+	lcov -c -d ${BUILD} -b ${COV_SRCDIR} \
+		-o ${COV_INFO}.tests $(LCOV_FLAGS)
+	lcov -a ${COV_INFO}.initial -a ${COV_INFO}.tests \
+		-o ${COV_INFO}.total $(LCOV_FLAGS)
+	lcov -r ${COV_INFO}.total '/usr/include/*' '/usr/lib*/*' \
+		-o ${COV_INFO}.local $(LCOV_FLAGS)
+	genhtml ${COV_INFO}.local -o ${BUILD}/coverage $(GENHTML_FLAGS)
+	lcov -r ${COV_INFO}.local '*/stub/*' -o ${COV_INFO}.nostub $(LCOV_FLAGS)
+	lcov -e ${COV_INFO}.nostub '${COV_SRCDIR}/firmware/*' \
+		-o ${COV_INFO}.firmware $(LCOV_FLAGS)
+	cp ${COV_INFO}.local ${COV_INFO}
 
-coverage: coverage_init runtests coverage_html
+ifneq ($(filter coverage coverage_html coverage_init all,$(or $(MAKECMDGOALS),all)),)
+runcgpttests runtestscripts runmisctests run2tests \
+	runfutiltestscripts runfutiltests: coverage_init
+endif
+coverage: coverage_html
 endif
 
 # Dependencies

@@ -66,8 +66,8 @@ cmp "${TMP}.target" "${TMP}.source"
 
 # Good case: swap from raw EC RW (--raw_ecrw)
 cp -f "${AP_IMAGE}" "${TMP}"
-futility dump_fmap -x "${EC_IMAGE}" "EC_RW:${TMPD}/ecrw.bin"
-futility dump_fmap -x "${EC_IMAGE}" "RW_FWID:${TMPD}/ecrw.version"
+"${FUTILITY}" dump_fmap -x "${EC_IMAGE}" "EC_RW:${TMPD}/ecrw.bin"
+"${FUTILITY}" dump_fmap -x "${EC_IMAGE}" "RW_FWID:${TMPD}/ecrw.version"
 "${SWAP}" -i "${TMP}" -r "${TMPD}/ecrw.bin" -v "${TMPD}/ecrw.version" \
 	-K "${KEYSET}"
 cmp "${TMP}" "${DATA}/bios.expect.bin"
@@ -75,7 +75,8 @@ cmp "${TMP}" "${DATA}/bios.expect.bin"
 # Legacy EC which needs to be truncated.
 cp -f "${AP_IMAGE}" "${TMP}.1"
 cp -f "${AP_IMAGE}" "${TMP}.2"
-futility dump_fmap -x "${LEGACY_EC_IMAGE}" "RW_FWID:${TMPD}/legacy_ecrw.version"
+"${FUTILITY}" dump_fmap -x "${LEGACY_EC_IMAGE}" \
+	"RW_FWID:${TMPD}/legacy_ecrw.version"
 "${SWAP}" -i "${TMP}.1" -e "${LEGACY_EC_IMAGE}" -K "${KEYSET}"
 "${SWAP}" -i "${TMP}.2" -r "${LEGACY_ECRW_IMAGE}" \
 	-v "${TMPD}/legacy_ecrw.version" -K "${KEYSET}"
@@ -88,7 +89,7 @@ printf "mock-pdc-bin" > "${RTK_PDC}"
 printf "\x00\x2c\x03" > "${RTK_HASH}"
 
 cp -f "${AP_IMAGE}" "${TMP}.cbfs"
-futility swap_cbfs_file -i "${TMP}.cbfs" -K "${KEYSET}" \
+"${FUTILITY}" swap_cbfs_file -i "${TMP}.cbfs" -K "${KEYSET}" \
 	"rts5453_GOOG0000.bin:${RTK_PDC}" \
 	"rts5453_GOOG0000.hash:${RTK_HASH}"
 
