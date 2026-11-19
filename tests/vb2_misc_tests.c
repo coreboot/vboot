@@ -57,6 +57,16 @@ static void reset_common_data(void)
 	SET_BOOT_MODE(ctx, VB2_BOOT_MODE_NORMAL);
 };
 
+/* Simulate a reboot: nvdata persists, but the workbuf (ctx, sd) doesn't. */
+static void simulate_reboot(void)
+{
+	uint8_t nvdata[sizeof(ctx->nvdata)];
+
+	memcpy(nvdata, ctx->nvdata, sizeof(nvdata));
+	reset_common_data();
+	memcpy(ctx->nvdata, nvdata, sizeof(nvdata));
+}
+
 /* Mocked functions */
 
 struct vb2_gbb_header *vb2_get_gbb(struct vb2_context *c)
@@ -391,8 +401,7 @@ static void fail_tests(void)
 	vb2_nv_set(ctx, VB2_NV_TRY_COUNT, 3);
 	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_UNKNOWN);
 	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 0);
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 1);
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_UNKNOWN);
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 0);
 	sd->status |= VB2_SD_STATUS_CHOSE_SLOT;
 	vb2api_fail(ctx, 5, 6);
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 0, "vb2_failover");
@@ -405,8 +414,7 @@ static void fail_tests(void)
 
 	/* Fail with other slot already failing triggers recovery */
 	reset_common_data();
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 0);
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 1);
 	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 1);
 	sd->status |= VB2_SD_STATUS_CHOSE_SLOT;
 	vb2api_fail(ctx, 7, 8);
@@ -416,6 +424,20 @@ static void fail_tests(void)
 		VB2_FW_RESULT_FAILURE, "vb2api_fail this fw");
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_TRY_NEXT), 0,
 		"vb2api_fail try other slot");
+
+	/* An extra reboot on the new slot doesn't hide the other failure */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1);
+	TEST_SUCC(vb2_select_fw_slot(ctx), "switch from failed A to B");
+	simulate_reboot();  /* Extra reboot, e.g. for EC sync */
+	TEST_SUCC(vb2_select_fw_slot(ctx), "B again after extra reboot");
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_PREV_TRIED), 1,
+		"  previous boot was on B");
+	vb2api_fail(ctx, 11, 12);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 11,
+		"vb2api_fail both slots bad after extra reboot");
 
 	/* Fail with single slot already failing triggers recovery */
 	reset_common_data();
@@ -456,8 +478,7 @@ static void previous_boot_fail_tests(void)
 
 	/* Fail with other slot already failing triggers recovery */
 	reset_common_data();
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, VB2_FW_SLOT_A);
-	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 1);
 	vb2_nv_set(ctx, VB2_NV_FW_TRIED, VB2_FW_SLOT_B);
 	vb2_nv_set(ctx, VB2_NV_TRY_COUNT, 3);
 	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_UNKNOWN);
@@ -877,6 +898,44 @@ static void select_slot_tests(void)
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_PREV_TRIED), 1, "prev B");
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_PREV_RESULT),	VB2_FW_RESULT_FAILURE,
 		"prev failure");
+
+	/* Switching away from a failed slot records the failure */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1);
+	vb2_select_fw_slot(ctx);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 1,
+		"switch from failed slot");
+
+	/* Switching away from a good slot clears the record */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 1);
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_SUCCESS);
+	vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1);
+	vb2_select_fw_slot(ctx);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 0,
+		"switch from good slot");
+
+	/* Falling back after running out of tries is a switch too */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 1);
+	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_TRYING);
+	vb2_select_fw_slot(ctx);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_TRIED), 1, "fell back to B");
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 0,
+		"fallback: A was not failed");
+
+	/* Staying on the same slot keeps the record */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 1);
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 1);
+	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1);
+	vb2_select_fw_slot(ctx);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 1,
+		"same slot keeps record");
 }
 
 static void need_reboot_for_display_tests(void)

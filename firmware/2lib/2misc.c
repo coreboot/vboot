@@ -86,7 +86,7 @@ static void fail_impl(struct vb2_context *ctx,
 		      uint8_t reason, uint8_t subcode, bool previous_boot)
 {
 	struct vb2_shared_data *sd = vb2_get_sd(ctx);
-	uint32_t last_fw_slot, last_fw_result, fw_slot;
+	uint32_t fw_slot;
 
 	/* If NV data hasn't been initialized, initialize it now */
 	if (!(sd->status & VB2_SD_STATUS_NV_INIT))
@@ -104,8 +104,6 @@ static void fail_impl(struct vb2_context *ctx,
 
 	/* See if we were far enough in the boot process to choose a slot */
 	if (previous_boot || (sd->status & VB2_SD_STATUS_CHOSE_SLOT)) {
-		last_fw_slot = vb2_nv_get(ctx, VB2_NV_FW_PREV_TRIED);
-		last_fw_result = vb2_nv_get(ctx, VB2_NV_FW_PREV_RESULT);
 		fw_slot = vb2_nv_get(ctx, VB2_NV_FW_TRIED);
 
 		/* Boot failed */
@@ -123,19 +121,19 @@ static void fail_impl(struct vb2_context *ctx,
 			vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1 - fw_slot);
 
 			/*
-			 * If we didn't try the other slot last boot, or we
-			 * tried it and it didn't fail, try it next boot.
+			 * If the other slot hadn't failed when we last switched
+			 * here from it, try it next boot. Extra reboots on this
+			 * slot (e.g. for EC or CSE sync) don't clear this
+			 * record, unlike FW_PREV_*.
 			 */
-			if (last_fw_slot != 1 - fw_slot ||
-			    last_fw_result != VB2_FW_RESULT_FAILURE)
+			if (!vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED))
 				return;
 		}
 	}
 
 	/*
 	 * If we're still here, we failed before choosing a slot, or both
-	 * this slot and the other slot failed in successive boots.  So we
-	 * need to go to recovery.
+	 * this slot and the other slot failed.  So we need to go to recovery.
 	 *
 	 * Set a recovery reason and subcode only if they're not already set.
 	 * If recovery is already requested, it's a more specific error code
@@ -439,6 +437,11 @@ vb2_error_t vb2_select_fw_slot(struct vb2_context *ctx)
 
 	/* Store the slot we're trying */
 	vb2_nv_set(ctx, VB2_NV_FW_TRIED, sd->fw_slot);
+
+	/* On a slot switch, record whether the slot we're leaving failed. */
+	if (sd->fw_slot != sd->last_fw_slot)
+		vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED,
+			   sd->last_fw_result == VB2_FW_RESULT_FAILURE);
 
 	/* Set context flag if we're using slot B */
 	if (sd->fw_slot)
