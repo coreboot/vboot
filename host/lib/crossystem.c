@@ -478,6 +478,8 @@ int VbGetSystemPropertyInt(const char *name)
 		value = vb2_get_nv_storage(VB2_NV_TPM_REQUESTED_REBOOT);
 	} else if (!strcasecmp(name,"fw_try_count")) {
 		value = vb2_get_nv_storage(VB2_NV_TRY_COUNT);
+	} else if (!strcasecmp(name, "fw_other_slot_failed")) {
+		value = vb2_get_nv_storage(VB2_NV_FW_OTHER_SLOT_FAILED);
 	} else if (!strcasecmp(name,"fw_vboot2")) {
 		value = GetVdatInt(VDAT_INT_FW_BOOT2);
 	} else if (!strcasecmp(name,"fwupdate_tries")) {

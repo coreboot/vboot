@@ -56,6 +56,8 @@ const Param sys_param_list[] = {
   {"ecfw_act", IS_STRING, "Active EC firmware"},
   {"post_ec_sync_delay", CAN_WRITE,
    "Short delay after EC software sync (persistent, writable, eve only)"},
+  {"fw_other_slot_failed", 0,
+   "Other firmware slot had failed at the last slot switch"},
   {"fw_prev_result", IS_STRING, "Firmware result of previous boot"},
   {"fw_prev_tried", IS_STRING, "Firmware tried on previous boot (A or B)"},
   {"fw_result", IS_STRING|CAN_WRITE, "Firmware result this boot"},
