@@ -26,6 +26,7 @@ FW_IMAGE_SIZE_K=$(( 32 * 1024 ))
 FMAP_OFFSET_K=28696
 
 main() {
+  local bad_blob
   local bios_blob
   local command_args
   local warn
@@ -102,6 +103,36 @@ main() {
   "${FUTILITY}" gbb  --set --hwid="${hwid}xx" "${bios_blob}"
   if ! "${FUTILITY}" gscvd "${bios_blob}" "${pubkhash}" 2>/dev/null ; then
     echo "Unexpected signature MISmatch after modifying HWID!" >&2
+    exit 1
+  fi
+
+  # A range at or above 2 GiB should get past range parsing.
+  bad_blob="${TMPD}/bad.bin"
+  cp "${bios_blob}" "${bad_blob}"
+  if stderr_output=$("${FUTILITY}" gscvd \
+      --keyblock "${KEYS_DIR}"/arv_platform.keyblock \
+      --platform_priv "${KEYS_DIR}"/arv_platform.vbprivk \
+      --board_id XYZ1 --ranges 80000000:1000 \
+      --root_pub_key "${KEYS_DIR}"/arv_root.vbpubk "${bad_blob}" 2>&1); then
+    echo "Unexpected success with a range at 2 GiB!" >&2
+    exit 1
+  fi
+  if [[ ${stderr_output} != *"does not fit in WP_RO/SI_ALL"* ]]; then
+    echo "Unexpected error message \"${stderr_output}\" with a range at 2 GiB!"
+    exit 1
+  fi
+
+  # A range offset wider than 32 bits should be rejected.
+  if stderr_output=$("${FUTILITY}" gscvd \
+      --keyblock "${KEYS_DIR}"/arv_platform.keyblock \
+      --platform_priv "${KEYS_DIR}"/arv_platform.vbprivk \
+      --board_id XYZ1 --ranges 100000000:1000 \
+      --root_pub_key "${KEYS_DIR}"/arv_root.vbpubk "${bad_blob}" 2>&1); then
+    echo "Unexpected success with a 33-bit range offset!" >&2
+    exit 1
+  fi
+  if [[ ${stderr_output} != *"Misformatted ranges string"* ]]; then
+    echo "Unexpected error message \"${stderr_output}\" with a 33-bit offset!"
     exit 1
   fi
 

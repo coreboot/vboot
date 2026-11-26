@@ -324,6 +324,28 @@ static int verify_ranges(const struct gscvd_ro_ranges *ranges,
 }
 
 /**
+ * Parse a hex number that fits in 32 bits.
+ *
+ * @param str  string holding only the hex number
+ * @param value  pointer to the parsed value
+ *
+ * @return zero on success, -1 on failure
+ */
+static int parse_hex_u32(const char *str, uint32_t *value)
+{
+	unsigned long long v;
+	char *e;
+
+	errno = 0;
+	v = strtoull(str, &e, 16);
+	if (errno || *e || v > UINT32_MAX)
+		return -1;
+
+	*value = v;
+	return 0;
+}
+
+/**
  * Parse range specification supplied by the user.
  *
  * The input is a string of the following format:
@@ -349,7 +371,7 @@ static int parse_ranges(const char *input, struct gscvd_ro_ranges *output)
 	cursor = str;
 	do {
 		char *colon;
-		char *e;
+		struct gscvd_ro_range *range;
 
 		if (output->range_count >= ARRAY_SIZE(output->ranges)) {
 			ERROR("Too many ranges!\n");
@@ -367,17 +389,9 @@ static int parse_ranges(const char *input, struct gscvd_ro_ranges *output)
 		}
 		*colon = '\0';
 
-		errno = 0;
-		output->ranges[output->range_count].offset =
-			strtol(cursor, &e, 16);
-		if (errno || *e) {
-			rv = -1;
-			break;
-		}
-
-		output->ranges[output->range_count].size =
-			strtol(colon + 1, &e, 16);
-		if (errno || *e) {
+		range = &output->ranges[output->range_count];
+		if (parse_hex_u32(cursor, &range->offset) ||
+		    parse_hex_u32(colon + 1, &range->size)) {
 			rv = -1;
 			break;
 		}
