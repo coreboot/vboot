@@ -13,6 +13,7 @@ TESTLIB_OBJS = ${TESTLIB_SRCS:%.c=${BUILD}/%.o}
 # Compiled tests.
 TEST_NAMES = \
 	tests/cbfstool_tests \
+	tests/cgpt_host_tests \
 	tests/cgptlib_test \
 	tests/chromeos_config_tests \
 	tests/gpt_misc_tests \
@@ -212,6 +213,7 @@ runtests: rununittests runtestscripts runfutiltests
 rununittests: runcgpttests runmisctests run2tests
 
 runcgpttests: install_for_test
+	${RUNTEST} ${BUILD_RUN}/tests/cgpt_host_tests
 	${RUNTEST} ${BUILD_RUN}/tests/cgptlib_test
 
 runtestscripts: install_for_test ${HOSTLIB_DEF} ${HOSTLIB_UNDEF}

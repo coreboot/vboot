@@ -1080,6 +1080,51 @@ done:
 	return retval;
 }
 
+int CgptReadTable(CgptReadTableParams *params)
+{
+	struct drive drive;
+	int gpt_retval;
+	int retval = CGPT_FAILED;
+
+	if (!params || !params->drive_name)
+		return CGPT_FAILED;
+
+	if (DriveOpen(params->drive_name, &drive, O_RDONLY) != CGPT_OK)
+		return CGPT_FAILED;
+
+	gpt_retval = GptValidityCheck(&drive.gpt);
+	if (gpt_retval != GPT_SUCCESS) {
+		Error("GptValidityCheck() returned %d: %s\n", gpt_retval, GptError(gpt_retval));
+		goto done;
+	}
+
+	if (CheckValid(&drive) != CGPT_OK)
+		goto done;
+
+	GptHeader *header = GetGptHeader(&drive.gpt);
+	if (!header)
+		goto done;
+
+	params->first_usable_lba = header->first_usable_lba;
+	params->last_usable_lba = header->last_usable_lba;
+	params->number_of_entries = header->number_of_entries;
+
+	if (params->callback) {
+		for (uint32_t i = 0; i < header->number_of_entries; i++) {
+			const GptEntry *entry = GetEntry(&drive.gpt, ANY_VALID, i);
+			if (GuidIsZero(&entry->type))
+				continue;
+			params->callback(i + 1, entry, params->context);
+		}
+	}
+
+	retval = CGPT_OK;
+
+done:
+	DriveClose(&drive, 0);
+	return retval;
+}
+
 int GuidEqual(const Guid *guid1, const Guid *guid2)
 {
 	return (0 == memcmp(guid1, guid2, sizeof(Guid)));

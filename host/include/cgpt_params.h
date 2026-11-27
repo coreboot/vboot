@@ -128,6 +128,17 @@ typedef struct CgptLegacyParams {
 	int mode;
 } CgptLegacyParams;
 
+typedef void (*CgptEntryCallback)(uint32_t partition, const GptEntry *entry, void *context);
+
+typedef struct CgptReadTableParams {
+	const char *drive_name;
+	CgptEntryCallback callback;
+	void *context;
+	uint64_t first_usable_lba;
+	uint64_t last_usable_lba;
+	uint32_t number_of_entries;
+} CgptReadTableParams;
+
 #ifdef __cplusplus
 }
 #endif  /* __cplusplus */

@@ -33,6 +33,7 @@ int CgptBoot(CgptBootParams *params);
 int CgptGetBootPartitionNumber(CgptBootParams *params);
 int CgptShow(CgptShowParams *params);
 int CgptGetNumNonEmptyPartitions(CgptShowParams *params);
+int CgptReadTable(CgptReadTableParams *params);
 int CgptRepair(CgptRepairParams *params);
 int CgptPrioritize(CgptPrioritizeParams *params);
 void CgptFind(CgptFindParams *params);
