@@ -33,46 +33,61 @@ main() {
     mount_loop_image_partition_ro "${loopdev}" 3 "${rootfs}"
   fi
 
-  local license_dir license license_gz tainted_tag tainted_status
-  license_dir="${rootfs}/opt/google/chrome/"
-  if [[ ! -d "${license_dir}" ]]; then
-    echo "Directory ${license_dir} does not exist. Skipping the tainted check."
-    exit 0
+  local license
+  local license_dir="${rootfs}/opt/google/chrome/resources"
+  local tainted_tag="<!-- tainted -->"
+  local file ret=0 checked="false"
+  for license in "${license_dir}"/about_os_credits.html*; do
+    if [[ ! -e "${license}" ]]; then
+      continue
+    fi
+    case "${license}" in
+      *.br)
+        file="$(make_temp_file)"
+        if ! brotli --decompress --stdout "${license}" >"${file}"; then
+          ret=1
+          continue
+        fi
+        ;;
+      *.gz)
+        file="$(make_temp_file)"
+        if ! gunzip --stdout "${license}" >"${file}"; then
+          ret=1
+          continue
+        fi
+        ;;
+      *.html)
+        file="${license}"
+        ;;
+      *)
+        ret=1
+        warn "Unsupported extension: ${license}"
+        ;;
+    esac
+
+    checked="true"
+    if grep -q "${tainted_tag}" "${file}"; then
+      echo "${license}:"
+      echo "License file contains packages with LICENSE=TAINTED."
+      echo "Remove those packages or modify their license to allow signing."
+      # Print the list of tainted packages.
+      sed -n '/Image is TAINTED/,/<\/ul>/{
+        # Strip out HTML tags.
+        s/<[^>]*>//g
+        # Delete any empty lines.
+        /^[[:space:]]*$/d
+        p
+      }' "${file}"
+      ret=1
+    else
+      info "${license}: Clean!"
+    fi
+  done
+
+  if [[ "${checked}" != "true" ]]; then
+    warn "Unable to locate any license files to check"
   fi
 
-  license=$(find "${license_dir}" -name about_os_credits.html 2>/dev/null)
-  license_gz=$(find "${license_dir}" -name about_os_credits.html.gz 2>/dev/null)
-  if [[ -n "${license_gz}" ]]; then
-    local tmpfile
-    tmpfile=$(make_temp_file)
-    gunzip --stdout "${license_gz}" > "${tmpfile}"
-    license="${tmpfile}"
-  fi
-  if [[ -z "${license}" ]]; then
-    echo "License file about_os_credits.html not found in ${license_dir}."
-    echo "Skipping the check of tainted license."
-    exit 0
-  fi
-
-  tainted_tag="<!-- tainted -->"
-  # Add "|| :" to the grep command to prevent it from returning error code 1 if
-  # no match is found, which would cause the script to exit immediately with
-  # error code 1 due to set -e.
-  tainted_status=$(grep "${tainted_tag}" "${license}") || :
-  if [[ -n "${tainted_status}" ]]; then
-    echo "${license}:"
-    echo "License file contains packages with LICENSE=TAINTED."
-    echo "Remove those packages or modify their license to allow signing."
-    # Print the list of tainted packages.
-    sed -n '/Image is TAINTED/,/<\/ul>/{
-      # Strip out HTML tags.
-      s/<[^>]*>//g
-      # Delete any empty lines.
-      /^[[:space:]]*$/d
-      p
-    }' "${license}"
-    exit 1
-  fi
-  exit 0
+  exit "${ret}"
 }
 main "$@"
