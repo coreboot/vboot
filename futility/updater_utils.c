@@ -506,27 +506,86 @@ char *host_exec_output(const char *const argv[])
 	return NULL;
 }
 
-test_mockable
-void prepare_servo_control(const char *control_name, bool on)
+static char *get_dut_control(const char *control_name)
+{
+	const char *const argv[] = {"dut-control", "-o", control_name, NULL};
+	return host_exec_output(argv);
+}
+
+static int set_dut_control(const char *control_name, const char *value)
 {
 	char *arg;
-	if (!control_name)
-		return;
-
-	ASPRINTF(&arg, "%s:%s", control_name, on ? "on" : "off");
+	ASPRINTF(&arg, "%s:%s", control_name, value);
 	const char *const argv[] = {"dut-control", arg, NULL};
-	free(host_exec_output(argv));
+	char *out = host_exec_output(argv);
 	free(arg);
+	if (!out)
+		return -1;
+	free(out);
+	return 0;
 }
 
 test_mockable
-char *host_detect_servo(const char **prepare_ctrl_name)
+void prepare_servo_control(struct servo_config *servo, bool on)
+{
+	const char *val = on ? "on" : "off";
+	char *active = NULL;
+
+	if (!servo || !servo->prepare_ctrl_name)
+		return;
+
+	if (on && servo->switch_to_ccd) {
+		active = get_dut_control("active_dut_controller");
+		if (!active || !*active)
+			WARN("Failed to get active_dut_controller.\n");
+	}
+
+	/*
+	 * Run prepare_ctrl_name before switching active_dut_controller: on
+	 * dual C2D2+CCD setups with servod builds predating crrev.com/c/8884600
+	 * (such as hdctools-release-1126.1), board ccd_cpu_fw_spi macros send
+	 * unprefixed ec_uart_cmd commands (e.g. apshutdown) to c2d2, which are
+	 * dropped once active_dut_controller turns off c2d2.ec_uart_en. On
+	 * teardown, disable prepare_ctrl_name before restoring c2d2 so consoles
+	 * are reconnected and flash/reset controls are released first.
+	 */
+	if (set_dut_control(servo->prepare_ctrl_name, val))
+		WARN("Failed to set %s:%s.\n", servo->prepare_ctrl_name, val);
+
+	/*
+	 * Only switch when c2d2 is active; "neither" includes states where
+	 * both c2d2 EC UART and CCD are enabled, where switching would turn
+	 * off c2d2's EC UART without restoring it.
+	 */
+	if (active && strcmp(active, "c2d2") == 0) {
+		INFO("Switching active_dut_controller from c2d2 to ccd.\n");
+		/*
+		 * Restore C2D2 on teardown even if switching fails, because
+		 * active_v4_device turns off ec_uart_en before verifying CCD
+		 * became active.
+		 */
+		servo->restore_dut_controller = "c2d2";
+		if (set_dut_control("active_dut_controller", "ccd"))
+			WARN("Failed to switch active_dut_controller to ccd.\n");
+	} else if (!on && servo->restore_dut_controller) {
+		INFO("Restoring active_dut_controller to %s.\n",
+		     servo->restore_dut_controller);
+		if (set_dut_control("active_dut_controller",
+				    servo->restore_dut_controller))
+			WARN("Failed to restore active_dut_controller to %s.\n",
+			     servo->restore_dut_controller);
+		servo->restore_dut_controller = NULL;
+	}
+	free(active);
+}
+
+test_mockable
+char *host_detect_servo(struct servo_config *servo)
 {
 	const char *servo_port = getenv(ENV_SERVOD_PORT);
 	const char *servo_name = getenv(ENV_SERVOD_NAME);
 	const char *servo_id = servo_port, *servo_id_type = ENV_SERVOD_PORT;
-	const char *const type_argv[] = {"dut-control", "-o", "servo_type", NULL};
-	char *servo_type = host_exec_output(type_argv);
+	char *servo_type;
 	const char *programmer = NULL;
 	char *ret = NULL;
 	char *servo_serial = NULL;
@@ -536,8 +595,11 @@ char *host_detect_servo(const char **prepare_ctrl_name)
 	static const char * const ccd_cpu_fw_spi = "ccd_cpu_fw_spi";
 	const char *serial_name = "serialname";
 
+	assert(servo);
+
 	/* By default, no control is needed. */
-	*prepare_ctrl_name = NULL;
+	*servo = (struct servo_config){0};
+	servo_type = get_dut_control("servo_type");
 	VB2_DEBUG("servo_type: %s\n", servo_type ? servo_type : "<null>");
 
 	/* dut-control defaults to port 9999, or non-empty servo_name. */
@@ -557,31 +619,34 @@ char *host_detect_servo(const char **prepare_ctrl_name)
 	} else if (strcmp(servo_type, "servo_v2") == 0) {
 		VB2_DEBUG("Selected Servo V2.\n");
 		programmer = "ft2232_spi:type=google-servo-v2";
-		*prepare_ctrl_name = cpu_fw_spi;
+		servo->prepare_ctrl_name = cpu_fw_spi;
 	} else if (strstr(servo_type, "servo_micro")) {
 		VB2_DEBUG("Selected Servo Micro.\n");
 		programmer = raiden_debug_spi;
-		*prepare_ctrl_name = cpu_fw_spi;
+		servo->prepare_ctrl_name = cpu_fw_spi;
 		serial_name = "servo_micro_serialname";
-	} else if (strstr(servo_type, "ccd_cr50") ||
-		   strstr(servo_type, "ccd_gsc") ||
-		   strstr(servo_type, "ccd_ti50")) {
+	} else if (strstr(servo_type, "ccd")) {
 		VB2_DEBUG("Selected CCD.\n");
 		programmer = "raiden_debug_spi:target=AP,custom_rst=true";
-		*prepare_ctrl_name = ccd_cpu_fw_spi;
+		servo->prepare_ctrl_name = ccd_cpu_fw_spi;
 		serial_name = "ccd_serialname";
+		/*
+		 * On dual C2D2 + CCD setups, C2D2 drives EC UART while active,
+		 * which causes GSC to disable the CCD AP SPI bridge.
+		 */
+		servo->switch_to_ccd = strstr(servo_type, "c2d2") != NULL;
 	} else if (strstr(servo_type, "c2d2")) {
 		/* Most C2D2 devices don't support flashing AP, so this must
 		 * come after CCD.
 		 */
 		VB2_DEBUG("Selected C2D2.\n");
 		programmer = raiden_debug_spi;
-		*prepare_ctrl_name = cpu_fw_spi;
+		servo->prepare_ctrl_name = cpu_fw_spi;
 		serial_name = "c2d2_serialname";
 	} else {
 		WARN("Unknown servo: %s\nAssuming debug header.\n", servo_type);
 		programmer = raiden_debug_spi;
-		*prepare_ctrl_name = cpu_fw_spi;
+		servo->prepare_ctrl_name = cpu_fw_spi;
 	}
 
 	/*
@@ -589,16 +654,13 @@ char *host_detect_servo(const char **prepare_ctrl_name)
 	 * should always try to get the serial number.
 	 */
 	VB2_DEBUG("Select servod by %s=%s\n", servo_id_type, servo_id);
-	const char *const serial_argv[] = {
-		"dut-control", "-o", serial_name, NULL
-	};
-	servo_serial = host_exec_output(serial_argv);
+	servo_serial = get_dut_control(serial_name);
 	VB2_DEBUG("Servo SN=%s (serial name: %s)\n",
 		  servo_serial ? servo_serial : "<null>", serial_name);
 	if (!servo_serial || !*servo_serial) {
 		ERROR("Failed to get serial: %s=%s\n", servo_id_type, servo_id);
 		/* If there is no servo serial, undo the prepare_ctrl_name. */
-		*prepare_ctrl_name = NULL;
+		*servo = (struct servo_config){0};
 	} else if (programmer) {
 		const char prefix = strchr(programmer, ':') ? ',' : ':';
 		ASPRINTF(&ret, "%s%cserial=%s", programmer, prefix,
@@ -634,7 +696,7 @@ static int is_the_same_programmer(const struct firmware_image *image1,
 static void handle_retry_delay_and_servo(const struct updater_config *cfg,
 					 int i, int tries, const char *op)
 {
-	if (cfg->prepare_ctrl_name) {
+	if (cfg->servo.prepare_ctrl_name) {
 		WARN("Retry %s firmware (%d/%d) after 5s recovery delay...\n",
 		     op, i, tries);
 		/* Delay to allow GSC and servod to recover after reset */

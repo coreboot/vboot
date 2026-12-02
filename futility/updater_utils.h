@@ -189,18 +189,29 @@ char *host_exec_output(const char *const argv[]);
 /* The environment variable name for setting servod name. */
 #define ENV_SERVOD_NAME	"SERVOD_NAME"
 
-/*
- * Helper function to detect type of Servo board attached to host.
- * Returns a string as programmer parameter on success, otherwise NULL.
- */
-char *host_detect_servo(const char **prepare_ctrl_name);
+struct servo_config {
+	const char *prepare_ctrl_name;
+	const char *restore_dut_controller;
+	bool switch_to_ccd;
+};
 
 /*
- * Makes a dut-control request for control_name.
- * Sets control_name to "on" if on is non zero, else "off".
- * Does not check for failure.
+ * Helper function to detect type of Servo board attached to host.
+ * Resets and populates servo preparation state in servo; if used, call
+ * before prepare_servo_control(servo, true), never between on/off calls
+ * (which drops a pending restore). Otherwise leave servo zero-initialized.
+ * Returns a string as programmer parameter on success, otherwise NULL.
  */
-void prepare_servo_control(const char *control_name, bool on);
+char *host_detect_servo(struct servo_config *servo);
+
+/*
+ * Makes dut-control requests to prepare or restore Servo for AP SPI access.
+ * When on is true, sets prepare_ctrl_name to "on" first, then on dual
+ * C2D2 + CCD setups switches active_dut_controller from c2d2 to CCD if c2d2
+ * is active. When on is false, sets prepare_ctrl_name to "off" first, then
+ * restores active_dut_controller to c2d2 if it was switched during setup.
+ */
+void prepare_servo_control(struct servo_config *servo, bool on);
 
 /* DUT related functions (implementations in updater_dut.c) */
 

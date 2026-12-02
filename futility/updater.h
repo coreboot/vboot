@@ -95,7 +95,7 @@ struct updater_config {
 	const char *emulation;
 	char *emulation_programmer;
 	const char *original_programmer;
-	const char *prepare_ctrl_name;
+	struct servo_config servo;
 	int override_gbb_flags;
 	uint32_t gbb_flags;
 	bool dut_is_remote;

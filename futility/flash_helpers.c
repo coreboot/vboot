@@ -17,7 +17,7 @@ int setup_flash(struct updater_config **cfg,
 		return 1;
 	}
 	if (args->detect_servo) {
-		char *servo_programmer = host_detect_servo(&(*cfg)->prepare_ctrl_name);
+		char *servo_programmer = host_detect_servo(&(*cfg)->servo);
 		if (!servo_programmer) {
 			ERROR("Problem communicating with servo\n");
 			goto errdelete;
@@ -33,7 +33,7 @@ int setup_flash(struct updater_config **cfg,
 		ERROR("Bad servo options\n");
 		goto errdelete;
 	}
-	prepare_servo_control((*cfg)->prepare_ctrl_name, true);
+	prepare_servo_control(&(*cfg)->servo, true);
 	return 0;
 
 errdelete:
@@ -48,7 +48,7 @@ errdelete:
 void teardown_flash(struct updater_config *cfg)
 {
 #ifdef USE_FLASHROM
-	prepare_servo_control(cfg->prepare_ctrl_name, false);
+	prepare_servo_control(&cfg->servo, false);
 	updater_delete_config(cfg);
 #endif /* USE_FLASHROM */
 }

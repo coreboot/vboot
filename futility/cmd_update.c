@@ -175,7 +175,6 @@ static int do_update(int argc, char *argv[])
 {
 	struct updater_config_arguments args = {0};
 	int i, errorcnt = 0;
-	const char *prepare_ctrl_name = NULL;
 	char *servo_programmer = NULL;
 	char *endptr;
 	const char *sig = NULL;
@@ -328,20 +327,19 @@ static int do_update(int argc, char *argv[])
 	}
 
 	if (!errorcnt && args.detect_servo) {
-		servo_programmer = host_detect_servo(&prepare_ctrl_name);
+		servo_programmer = host_detect_servo(&cfg->servo);
 
 		if (!servo_programmer)
 			errorcnt++;
 		else if (!args.programmer)
 			args.programmer = servo_programmer;
-		cfg->prepare_ctrl_name = prepare_ctrl_name;
 	}
 	/*
 	 * Some boards may need to fetch firmware before starting to
 	 * update (i.e., in updater_setup_config) so we want to turn on
 	 * cpu_fw_spi mode now.
 	 */
-	prepare_servo_control(prepare_ctrl_name, true);
+	prepare_servo_control(&cfg->servo, true);
 
 	const bool update_needed = updater_should_update(&args);
 	if (!errorcnt)
@@ -361,7 +359,7 @@ static int do_update(int argc, char *argv[])
 			errorcnt ? "aborted" : "exits successfully");
 	}
 
-	prepare_servo_control(prepare_ctrl_name, false);
+	prepare_servo_control(&cfg->servo, false);
 	free(servo_programmer);
 
 	updater_delete_config(cfg);
