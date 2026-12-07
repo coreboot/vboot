@@ -1762,7 +1762,7 @@ int updater_setup_config(struct updater_config *cfg,
 
 	/* Setup values that may change output or decision of other argument. */
 	cfg->verbosity = arg->verbosity;
-	cfg->use_diff_image = arg->fast_update;
+	cfg->use_diff_image = arg->fast_update || arg->use_diff_image;
 	cfg->do_verify = !arg->fast_update;
 	cfg->factory_update = arg->is_factory;
 	cfg->check_fwid = arg->check_fwid;
@@ -1917,7 +1917,7 @@ int handle_flash_argument(struct updater_config_arguments *args, int opt,
 		break;
 	case OPT_CCD:
 		args->use_flash = 1;
-		args->fast_update = 1;
+		args->use_diff_image = true;
 		args->force_update = 1;
 		args->write_protection = "0";
 		ret = snprintf(ccd_programmer, sizeof(ccd_programmer),
@@ -1936,7 +1936,7 @@ int handle_flash_argument(struct updater_config_arguments *args, int opt,
 	case OPT_SERVO:
 		args->use_flash = 1;
 		args->detect_servo = 1;
-		args->fast_update = 1;
+		args->use_diff_image = true;
 		args->force_update = 1;
 		args->write_protection = "0";
 		args->host_only = 1;
@@ -1945,7 +1945,7 @@ int handle_flash_argument(struct updater_config_arguments *args, int opt,
 		setenv(ENV_SERVOD_PORT, optval, 1);
 		args->use_flash = 1;
 		args->detect_servo = 1;
-		args->fast_update = 1;
+		args->use_diff_image = true;
 		args->force_update = 1;
 		args->write_protection = "0";
 		args->host_only = 1;

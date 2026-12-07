@@ -706,6 +706,128 @@ unit_cleanup:
 	UNIT_TEST_RETURN;
 }
 
+static enum unit_result test_flash_arg_verify_and_diff_image(void)
+{
+	UNIT_TEST_BEGIN;
+	struct updater_config *cfg = NULL;
+	const char *orig_servod_port = getenv(ENV_SERVOD_PORT);
+	char *saved_servod_port = NULL;
+	bool restore_servod_port = false;
+
+	if (orig_servod_port) {
+		saved_servod_port = strdup(orig_servod_port);
+		UNIT_ASSERT(saved_servod_port != NULL);
+	}
+
+	const struct {
+		const char *desc;
+		int opt;
+		char *optval;
+		int fast_update;
+		int want_use_diff_image;
+		int want_do_verify;
+	} cases[] = {
+		{
+			.desc = "default config",
+			.want_use_diff_image = 0,
+			.want_do_verify = 1,
+		},
+		{
+			.desc = "--servo",
+			.opt = OPT_SERVO,
+			.want_use_diff_image = 1,
+			.want_do_verify = 1,
+		},
+		{
+			.desc = "--servo_port",
+			.opt = OPT_SERVO_PORT,
+			.optval = (char *)"12345",
+			.want_use_diff_image = 1,
+			.want_do_verify = 1,
+		},
+		{
+			.desc = "--ccd_without_servod",
+			.opt = OPT_CCD,
+			.want_use_diff_image = 1,
+			.want_do_verify = 1,
+		},
+		{
+			.desc = "--fast",
+			.fast_update = 1,
+			.want_use_diff_image = 1,
+			.want_do_verify = 0,
+		},
+		{
+			.desc = "--servo --fast",
+			.opt = OPT_SERVO,
+			.fast_update = 1,
+			.want_use_diff_image = 1,
+			.want_do_verify = 0,
+		},
+		{
+			.desc = "--servo_port --fast",
+			.opt = OPT_SERVO_PORT,
+			.optval = (char *)"12345",
+			.fast_update = 1,
+			.want_use_diff_image = 1,
+			.want_do_verify = 0,
+		},
+		{
+			.desc = "--ccd_without_servod --fast",
+			.opt = OPT_CCD,
+			.fast_update = 1,
+			.want_use_diff_image = 1,
+			.want_do_verify = 0,
+		},
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		struct updater_config_arguments args = {
+			.fast_update = cases[i].fast_update,
+		};
+
+		if (cases[i].opt) {
+			if (cases[i].opt == OPT_SERVO_PORT) {
+				restore_servod_port = true;
+				unsetenv(ENV_SERVOD_PORT);
+			}
+			TEST_EQ(handle_flash_argument(&args, cases[i].opt,
+						      cases[i].optval),
+				1, cases[i].desc);
+			TEST_EQ(args.fast_update, cases[i].fast_update,
+				cases[i].desc);
+			TEST_TRUE(args.use_diff_image, cases[i].desc);
+			if (cases[i].opt == OPT_SERVO_PORT) {
+				const char *port = getenv(ENV_SERVOD_PORT);
+				TEST_TRUE(port && !strcmp(port, cases[i].optval),
+					  "--servo_port sets ENV_SERVOD_PORT");
+			}
+		}
+
+		cfg = updater_new_config();
+		UNIT_ASSERT(cfg != NULL);
+		TEST_EQ(updater_setup_config(cfg, &args), 0, cases[i].desc);
+		TEST_EQ(cfg->use_diff_image, cases[i].want_use_diff_image,
+			cases[i].desc);
+		TEST_EQ(cfg->do_verify, cases[i].want_do_verify,
+			cases[i].desc);
+		updater_delete_config(cfg);
+		cfg = NULL;
+	}
+
+unit_cleanup:
+	if (restore_servod_port) {
+		if (saved_servod_port)
+			setenv(ENV_SERVOD_PORT, saved_servod_port, 1);
+		else
+			unsetenv(ENV_SERVOD_PORT);
+	}
+	free(saved_servod_port);
+	if (cfg)
+		updater_delete_config(cfg);
+	UNIT_TEST_RETURN;
+}
+
 int main(int argc, char *argv[])
 {
 	if (prepare_test_data() == UNIT_FAIL) {
@@ -725,6 +847,7 @@ int main(int argc, char *argv[])
 	test_gbb();
 	test_misc();
 	test_ec_partial_recovery();
+	test_flash_arg_verify_and_diff_image();
 
 	return !gTestSuccess;
 }

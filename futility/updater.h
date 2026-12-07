@@ -130,6 +130,7 @@ struct updater_config_arguments {
 	bool detect_model_only;
 	bool unlock_me;
 	bool check_fwid;
+	bool use_diff_image;
 };
 
 /*
