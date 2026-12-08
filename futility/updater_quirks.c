@@ -380,9 +380,20 @@ static int quirk_no_check_platform(struct updater_config *cfg)
 
 /*
  * Disable verifying contents after flashing.
+ *
+ * This works around CSE modifying its own region in the flash while the
+ * system is running (b/213706510). When flashing a remote DUT (for example
+ * via Servo or CCD), the AP and CSE are held in reset, so it is safe to
+ * verify the flashed contents.
  */
 static int quirk_no_verify(struct updater_config *cfg)
 {
+	if (!cfg->do_verify)
+		return 0;
+	if (cfg->dut_is_remote) {
+		INFO("Flashing a remote DUT - ignoring quirk no_verify.\n");
+		return 0;
+	}
 	WARN("Disabled verifying flashed contents. You are on your own.\n");
 	cfg->do_verify = 0;
 	return 0;
@@ -447,7 +458,7 @@ void updater_register_quirks(struct updater_config *cfg)
 
 	quirks = &cfg->quirks[QUIRK_NO_VERIFY];
 	quirks->name = "no_verify";
-	quirks->help = "Do not verify when flashing.";
+	quirks->help = "Do not verify when flashing (ignored for remote DUTs).";
 	quirks->apply = quirk_no_verify;
 
 	quirks = &cfg->quirks[QUIRK_EXTRA_RETRIES];

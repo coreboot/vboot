@@ -828,6 +828,37 @@ unit_cleanup:
 	UNIT_TEST_RETURN;
 }
 
+static enum unit_result test_no_verify_quirk(void)
+{
+	UNIT_TEST_BEGIN;
+	struct updater_config *cfg = updater_new_config();
+
+	UNIT_ASSERT(cfg != NULL);
+	cfg->dut_is_remote = false;
+	TEST_EQ(cfg->quirks[QUIRK_NO_VERIFY].apply(cfg), 0,
+		"no_verify quirk: local DUT -> apply succeeds");
+	TEST_EQ(cfg->do_verify, 0,
+		"no_verify quirk: local DUT -> verification disabled");
+
+	cfg->do_verify = 1;
+	cfg->dut_is_remote = true;
+	TEST_EQ(cfg->quirks[QUIRK_NO_VERIFY].apply(cfg), 0,
+		"no_verify quirk: remote DUT -> apply succeeds");
+	TEST_EQ(cfg->do_verify, 1,
+		"no_verify quirk: remote DUT -> verification kept");
+
+	cfg->do_verify = 0;
+	TEST_EQ(cfg->quirks[QUIRK_NO_VERIFY].apply(cfg), 0,
+		"no_verify quirk: already disabled -> apply succeeds");
+	TEST_EQ(cfg->do_verify, 0,
+		"no_verify quirk: already disabled -> stays disabled");
+
+unit_cleanup:
+	if (cfg)
+		updater_delete_config(cfg);
+	UNIT_TEST_RETURN;
+}
+
 int main(int argc, char *argv[])
 {
 	if (prepare_test_data() == UNIT_FAIL) {
@@ -848,6 +879,7 @@ int main(int argc, char *argv[])
 	test_misc();
 	test_ec_partial_recovery();
 	test_flash_arg_verify_and_diff_image();
+	test_no_verify_quirk();
 
 	return !gTestSuccess;
 }
