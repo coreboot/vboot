@@ -93,6 +93,9 @@ enum vb2_shared_data_status {
 
 	/* Have checked whether we are booting into recovery mode or not. */
 	VB2_SD_STATUS_RECOVERY_DECIDED = (1 << 7),
+
+	/* VB2_NV_FW_OTHER_SLOT_FAILED is up to date for this boot. */
+	VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID = (1 << 8),
 };
 
 /* "V2SD" = vb2_shared_data.magic */

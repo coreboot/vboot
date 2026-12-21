@@ -86,7 +86,7 @@ static void fail_impl(struct vb2_context *ctx,
 		      uint8_t reason, uint8_t subcode, bool previous_boot)
 {
 	struct vb2_shared_data *sd = vb2_get_sd(ctx);
-	uint32_t fw_slot;
+	uint32_t last_fw_slot, last_fw_result, fw_slot;
 
 	/* If NV data hasn't been initialized, initialize it now */
 	if (!(sd->status & VB2_SD_STATUS_NV_INIT))
@@ -104,6 +104,8 @@ static void fail_impl(struct vb2_context *ctx,
 
 	/* See if we were far enough in the boot process to choose a slot */
 	if (previous_boot || (sd->status & VB2_SD_STATUS_CHOSE_SLOT)) {
+		last_fw_slot = vb2_nv_get(ctx, VB2_NV_FW_PREV_TRIED);
+		last_fw_result = vb2_nv_get(ctx, VB2_NV_FW_PREV_RESULT);
 		fw_slot = vb2_nv_get(ctx, VB2_NV_FW_TRIED);
 
 		/* Boot failed */
@@ -125,8 +127,20 @@ static void fail_impl(struct vb2_context *ctx,
 			 * here from it, try it next boot. Extra reboots on this
 			 * slot (e.g. for EC or CSE sync) don't clear this
 			 * record, unlike FW_PREV_*.
+			 *
+			 * This code may also run in RW firmware on top of old
+			 * RO firmware, which doesn't set this record. To keep
+			 * the old behavior there, also treat the other slot as
+			 * failed if FW_PREV_* say it failed last boot.
+			 *
+			 * TODO(b/184304285): Once no such RO needs support,
+			 * drop the FW_PREV_* check and require
+			 * VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID instead
+			 * (unless previous_boot, where no slot is chosen yet).
 			 */
-			if (!vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED))
+			if (!vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED) &&
+			    (last_fw_slot != 1 - fw_slot ||
+			     last_fw_result != VB2_FW_RESULT_FAILURE))
 				return;
 		}
 	}
@@ -442,6 +456,7 @@ vb2_error_t vb2_select_fw_slot(struct vb2_context *ctx)
 	if (sd->fw_slot != sd->last_fw_slot)
 		vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED,
 			   sd->last_fw_result == VB2_FW_RESULT_FAILURE);
+	sd->status |= VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID;
 
 	/* Set context flag if we're using slot B */
 	if (sd->fw_slot)

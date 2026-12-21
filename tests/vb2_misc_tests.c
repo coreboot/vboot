@@ -439,6 +439,43 @@ static void fail_tests(void)
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 11,
 		"vb2api_fail both slots bad after extra reboot");
 
+	/* Old RO: no record, but FW_PREV_* say the other slot just failed */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 1);
+	sd->status |= VB2_SD_STATUS_CHOSE_SLOT;
+	vb2api_fail(ctx, 13, 14);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 13,
+		"vb2api_fail both slots bad per FW_PREV_*");
+
+	/* Old RO: FW_PREV_* say the other slot didn't fail last boot */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_SUCCESS);
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 1);
+	sd->status |= VB2_SD_STATUS_CHOSE_SLOT;
+	vb2api_fail(ctx, 17, 18);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 0,
+		"vb2api_fail other slot good per FW_PREV_*");
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_TRY_NEXT), 0,
+		"  try other slot");
+
+	/* Old RO: FW_PREV_* say this slot (not the other one) failed */
+	reset_common_data();
+	vb2_nv_set(ctx, VB2_NV_FW_OTHER_SLOT_FAILED, 0);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 1);
+	vb2_nv_set(ctx, VB2_NV_FW_PREV_RESULT, VB2_FW_RESULT_FAILURE);
+	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 1);
+	sd->status |= VB2_SD_STATUS_CHOSE_SLOT;
+	vb2api_fail(ctx, 15, 16);
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_RECOVERY_REQUEST), 0,
+		"vb2api_fail this slot failed last boot");
+	TEST_EQ(vb2_nv_get(ctx, VB2_NV_TRY_NEXT), 0,
+		"  try other slot");
+
 	/* Fail with single slot already failing triggers recovery */
 	reset_common_data();
 	vb2_nv_set(ctx, VB2_NV_FW_PREV_TRIED, 0);
@@ -841,6 +878,8 @@ static void select_slot_tests(void)
 	TEST_EQ(vb2_select_fw_slot(ctx), VB2_ERROR_API_NEXT_SLOT_UNAVAILABLE,
 		"don't try slot B if only one slot present");
 	TEST_EQ(sd->status & VB2_SD_STATUS_CHOSE_SLOT, 0, "didn't choose slot");
+	TEST_EQ(sd->status & VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID, 0,
+		"  record not valid");
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_TRIED), 0, "tried A");
 	TEST_EQ(sd->fw_slot, 0, "selected A");
 	TEST_EQ(ctx->flags & VB2_CONTEXT_FW_SLOT_B, 0, "didn't choose B");
@@ -904,9 +943,13 @@ static void select_slot_tests(void)
 	vb2_nv_set(ctx, VB2_NV_FW_TRIED, 0);
 	vb2_nv_set(ctx, VB2_NV_FW_RESULT, VB2_FW_RESULT_FAILURE);
 	vb2_nv_set(ctx, VB2_NV_TRY_NEXT, 1);
+	TEST_EQ(sd->status & VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID, 0,
+		"  record not valid before slot selection");
 	vb2_select_fw_slot(ctx);
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 1,
 		"switch from failed slot");
+	TEST_NEQ(sd->status & VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID, 0,
+		 "  record valid after slot selection");
 
 	/* Switching away from a good slot clears the record */
 	reset_common_data();
@@ -936,6 +979,8 @@ static void select_slot_tests(void)
 	vb2_select_fw_slot(ctx);
 	TEST_EQ(vb2_nv_get(ctx, VB2_NV_FW_OTHER_SLOT_FAILED), 1,
 		"same slot keeps record");
+	TEST_NEQ(sd->status & VB2_SD_STATUS_OTHER_SLOT_FAILED_VALID, 0,
+		 "  record valid");
 }
 
 static void need_reboot_for_display_tests(void)
