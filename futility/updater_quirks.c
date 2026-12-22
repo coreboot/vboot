@@ -322,12 +322,9 @@ static int quirk_preserve_me(struct updater_config *cfg)
 	return 1;
 }
 
-static int quirk_clear_mrc_data(struct updater_config *cfg)
+const char *clear_mrc_data(struct firmware_image *image)
 {
-	struct firmware_section section;
-	struct firmware_image *image = &cfg->image_current;
-	int i, count = 0;
-	int flash_now = 0;
+	int i;
 
 	/*
 	 * Devices with multiple MRC caches (RECOVERY, RW, RW_VAR) will have the
@@ -339,32 +336,56 @@ static int quirk_clear_mrc_data(struct updater_config *cfg)
 		"RW_MRC_CACHE",
 	};
 
+	for (i = 0; i < ARRAY_SIZE(mrc_names); i++) {
+		if (!erase_firmware_section(image, mrc_names[i]))
+			return mrc_names[i];
+	}
+	return NULL;
+}
+
+/*
+ * Clears the memory training data on the system firmware.
+ *
+ * A full update clears the data in the target image (see preserve_images), so
+ * only the other update types have to write the section here.
+ *
+ * image_current must match the flash contents because it may be used as the diff
+ * image, so clear the data there only after the section has been written.
+ */
+static int quirk_clear_mrc_data(struct updater_config *cfg)
+{
+	struct firmware_image *current = &cfg->image_current;
+	struct firmware_image cleared = {
+		.programmer = current->programmer,
+		.size = current->size,
+		.data = malloc(current->size),
+	};
+	int flash_now = 0;
+
+	if (!cleared.data) {
+		ERROR("Could not allocate image data (%u bytes)\n", cleared.size);
+		return -1;
+	}
+	memcpy(cleared.data, current->data, cleared.size);
+
 	if (is_ap_write_protection_enabled(cfg) || cfg->try_update)
 		flash_now = 1;
 
-	for (i = 0; i < ARRAY_SIZE(mrc_names); i++) {
-		const char *name = mrc_names[i];
-
-		find_firmware_section(&section, image, name);
-		if (!section.size)
-			continue;
-
+	const char *name = clear_mrc_data(&cleared);
+	if (name) {
 		WARN("Wiping memory training data: %s\n", name);
-		memset(section.data, 0xff, section.size);
 		if (flash_now) {
 			const char *write_names[] = {name};
-			write_system_firmware(cfg, image, write_names,
-					      ARRAY_SIZE(write_names));
+			if (!write_system_firmware(cfg, &cleared, write_names,
+						   ARRAY_SIZE(write_names)))
+				clear_mrc_data(current);
 		}
-		count++;
-		break;
+		WARN("Next boot will take a few mins for memory training.\n");
+	} else {
+		ERROR("No known memory training data in the firmware image.\n");
 	}
 
-	if (count)
-		WARN("Next boot will take a few mins for memory training.\n");
-	else
-		ERROR("No known memory training data in the firmware image.\n");
-
+	free(cleared.data);
 	return 0;
 }
 

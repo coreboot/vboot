@@ -474,6 +474,14 @@ static int preserve_images(struct updater_config *cfg)
 	if (!found)
 		errcnt += preserve_known_sections(from, to);
 
+	/*
+	 * This must be done after preserving the sections, because the memory
+	 * training data may be inside a larger preserved section (for example
+	 * RW_PRESERVE on octopus).
+	 */
+	if (get_config_quirk(QUIRK_CLEAR_MRC_DATA, cfg))
+		clear_mrc_data(to);
+
 	return errcnt;
 }
 

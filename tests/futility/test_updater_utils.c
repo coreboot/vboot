@@ -443,6 +443,12 @@ static enum unit_result test_preserve_firmware_section(void)
 		"Overwrite section");
 	TEST_EQ(memcmp(ptr, data, ah->area_size), 0, "Verifying section");
 
+	TEST_NEQ(erase_firmware_section(&image_to, "<invalid section>"), 0,
+		 "Erase missing section");
+	TEST_EQ(erase_firmware_section(&image_to, FMAP_RW_LEGACY), 0, "Erase section");
+	memset(data, 0xff, ah->area_size);
+	TEST_EQ(memcmp(ptr, data, ah->area_size), 0, "Verifying section");
+
 unit_cleanup:
 	free(data);
 	free_firmware_image(&image_from);

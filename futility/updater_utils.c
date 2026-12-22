@@ -363,6 +363,19 @@ int preserve_firmware_section(const struct firmware_image *image_from,
 }
 
 test_mockable
+int erase_firmware_section(struct firmware_image *image, const char *section_name)
+{
+	struct firmware_section section;
+
+	find_firmware_section(&section, image, section_name);
+	if (!section.size)
+		return -1;
+
+	memset(section.data, 0xff, section.size);
+	return 0;
+}
+
+test_mockable
 const struct vb2_gbb_header *find_gbb(const struct firmware_image *image)
 {
 	struct firmware_section section;

@@ -120,6 +120,12 @@ int preserve_firmware_section(const struct firmware_image *image_from,
 			      const char *section_name);
 
 /*
+ * Erases (fills with 0xff) the given section in the firmware image.
+ * Returns 0 on success, or non-zero if the section is missing or empty.
+ */
+int erase_firmware_section(struct firmware_image *image, const char *section_name);
+
+/*
  * Overwrite the given offset of a section in the firmware image with the
  * given values.
  * Returns 0 on success, otherwise failure.

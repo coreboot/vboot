@@ -278,6 +278,13 @@ const char * const updater_get_model_quirks(struct updater_config *cfg);
 char * updater_get_cbfs_quirks(struct updater_config *cfg);
 
 /*
+ * Clears (erases) the memory training data in the firmware image.
+ * Returns the name of the cleared section, or NULL if the image has no known
+ * memory training data.
+ */
+const char *clear_mrc_data(struct firmware_image *image);
+
+/*
  * Overrides the custom label config if the device was shipped with known
  * special rootkey.
  */

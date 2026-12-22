@@ -210,6 +210,13 @@ patch_file "${FROM_DIFFERENT_ME_IMAGE}" SI_ME 0 "corrupted"
 cp -f "${EXPECTED}/full" "${EXPECTED}/me_preserved"
 patch_file "${EXPECTED}/me_preserved" SI_ME 0 "corrupted"
 
+# Special "from" image with memory training data, which is erased in TO_IMAGE.
+FROM_MRC_IMAGE="${FROM_IMAGE}.mrc"
+cp -f "${FROM_IMAGE}" "${FROM_MRC_IMAGE}"
+patch_file "${FROM_MRC_IMAGE}" UNIFIED_MRC_CACHE 0 "training data"
+cp -f "${EXPECTED}/full" "${EXPECTED}/mrc_preserved"
+patch_file "${EXPECTED}/mrc_preserved" UNIFIED_MRC_CACHE 0 "training data"
+
 # Special "to" image with changed fwid to match "from" image
 FROM_IMAGE_FWID_RW_A="$( get_section "${FROM_IMAGE}" RW_FWID_A 0 | sed 's/\x00/\\0/g' )"
 FROM_IMAGE_FWID_RO="$( get_section "${FROM_IMAGE}" RO_FRID 0 | sed 's/\x00/\\0/g' )"
@@ -244,6 +251,22 @@ test_update() {
     "${FUTILITY}" update --emulate "${emu}" "$@"
     cmp "${emu}" "${expected}"
   fi
+}
+
+# Same as mode 2 of test_update, but with a SPI flash chip that can be erased by
+# 4 KiB blocks, so only the changed blocks are written. The chip of --emulate can
+# only be erased as a whole, so any change rewrites everything.
+test_update_spi() {
+  local test_name="$1"
+  local emu_src="$2"
+  local expected="$3"
+  local emu="${TMP}/emu"
+
+  shift 3
+  cp -f "${emu_src}" "${emu}"
+  echo "*** Test Item: ${test_name}"
+  "${FUTILITY}" update -p "dummy:emulate=W25Q128FV,image=${emu}" "$@"
+  cmp "${emu}" "${expected}"
 }
 
 # --sys_props: mainfw_act, tpm_fwver, platform_ver, [wp_hw, wp_sw]
@@ -472,6 +495,45 @@ test_update "Full update (--quirks preserve_me=2, factory)" \
   "${FROM_DIFFERENT_ME_IMAGE}" "${EXPECTED}/me_preserved" \
   --quirks preserve_me=2 -m factory \
   -i "${TO_IMAGE}" --wp=0
+
+test_update "Full update (preserve MRC data)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/mrc_preserved" \
+  -i "${TO_IMAGE}" --wp=0
+
+test_update "Full update (--quirks clear_mrc_data)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/full" \
+  --quirks clear_mrc_data,preserve_me=0 \
+  -i "${TO_IMAGE}" --wp=0
+
+test_update "Full update (--quirks clear_mrc_data, diff image)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/full" \
+  --quirks clear_mrc_data,preserve_me \
+  -i "${TO_IMAGE}" --wp=0
+
+test_update_spi "Full update (--quirks clear_mrc_data, diff image, SPI)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/full" \
+  --quirks clear_mrc_data --fast \
+  -i "${TO_IMAGE}" --wp=0 --sys_props 0,0x10001,3
+
+test_update "RW update (--quirks clear_mrc_data)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/rw" \
+  --quirks clear_mrc_data \
+  -i "${TO_IMAGE}" --wp=1
+
+test_update "RW update (--quirks clear_mrc_data, diff image)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/rw" \
+  --quirks clear_mrc_data --fast \
+  -i "${TO_IMAGE}" --wp=1
+
+test_update_spi "RW update (--quirks clear_mrc_data, diff image, SPI)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/rw" \
+  --quirks clear_mrc_data --fast \
+  -i "${TO_IMAGE}" --wp=1 --sys_props 0,0x10001,3
+
+test_update "RW update -> fallback to RO+RW Full update (--quirks clear_mrc_data)" \
+  "${FROM_MRC_IMAGE}" "${EXPECTED}/full" \
+  --quirks clear_mrc_data,preserve_me \
+  -i "${TO_IMAGE}" -t --wp=0 --sys_props 1,0x10001
 
 # Test manifest.
 TMP_JSON_OUT="${TMP}/json.out"
